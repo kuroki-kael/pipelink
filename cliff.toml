@@ -35,15 +35,9 @@ commit_parsers = [
     { message = "^feat", group = "<!-- 0 -->Features" },
     { message = "^fix", group = "<!-- 1 -->Bug Fixes" },
     { message = "^perf", group = "<!-- 2 -->Performance" },
-    { message = "^refactor", group = "<!-- 3 -->Refactoring" },
-    { message = "^docs?", group = "<!-- 4 -->Documentation" },
-    { message = "^style", group = "<!-- 5 -->Styling" },
-    { message = "^test", group = "<!-- 6 -->Testing" },
-    { message = "^chore\\(release\\):", skip = true },
-    { message = "^(build|ci|chore)", group = "<!-- 7 -->Build, CI & Maintenance" },
 ]
 protect_breaking_commits = false
-filter_commits = false
+filter_commits = true
 tag_pattern = "v?[0-9].*"
 topo_order = false
 sort_commits = "oldest"
