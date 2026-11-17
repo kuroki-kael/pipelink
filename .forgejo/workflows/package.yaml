@@ -2,15 +2,22 @@ name: Package
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "[0-9]*"
       - "v*"
   workflow_dispatch:
 
 jobs:
-  package-linux:
-    name: Build & Publish Debian / Tarball
+  resolve-release:
+    name: Resolve Release Tag
     runs-on: rust
+    outputs:
+      run_build: ${{ steps.resolve.outputs.run_build }}
+      should_publish: ${{ steps.resolve.outputs.should_publish }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      ref: ${{ steps.resolve.outputs.ref }}
 
     steps:
       - name: Checkout repository
@@ -20,8 +27,66 @@ jobs:
           git fetch --tags origin "${{ github.ref }}"
           git checkout FETCH_HEAD
 
+      - name: Resolve or create release tag
+        id: resolve
+        run: |
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ -z "$VERSION" ]; then
+            echo "Failed to read workspace version from Cargo.toml" >&2
+            exit 1
+          fi
+
+          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            TAG="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
+            ./.forgejo/scripts/verify-tag-on-main.sh
+            echo "run_build=true" >> "$GITHUB_OUTPUT"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" = "push" ]; then
+            TAG="v${VERSION}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "Tag ${TAG} already exists; skipping auto-tag and release build."
+              echo "run_build=false" >> "$GITHUB_OUTPUT"
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+              echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+              echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+            else
+              echo "Creating and pushing release tag ${TAG} at $(git rev-parse --short HEAD)..."
+              git config user.name "forgejo-actions[bot]"
+              git config user.email "forgejo-actions[bot]@noreply.codeberg.org"
+              git tag -a "${TAG}" -m "Release ${TAG}"
+              git push origin "refs/tags/${TAG}"
+              echo "run_build=true" >> "$GITHUB_OUTPUT"
+              echo "should_publish=true" >> "$GITHUB_OUTPUT"
+              echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+              echo "ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            TAG="v${VERSION}"
+            echo "Manual dispatch on ${{ github.ref }}; running dry-run package build without publishing."
+            echo "run_build=true" >> "$GITHUB_OUTPUT"
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  package-linux:
+    name: Build & Publish Debian / Tarball
+    needs: resolve-release
+    if: needs.resolve-release.outputs.run_build == 'true'
+    runs-on: rust
+
+    steps:
+      - name: Checkout repository
+        run: |
+          git init .
+          git remote add origin "https://oauth2:${{ secrets.GITHUB_TOKEN }}@codeberg.org/${{ github.repository }}.git"
+          git fetch --tags origin "${{ needs.resolve-release.outputs.ref }}"
+          git checkout FETCH_HEAD
+
       - name: Verify tag is on main branch
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         run: ./.forgejo/scripts/verify-tag-on-main.sh
 
       - name: Install system and packaging dependencies
@@ -38,7 +103,7 @@ jobs:
             jq
 
       - name: Install git-cliff for release notes
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         run: |
           if ! command -v git-cliff >/dev/null 2>&1; then
             GIT_CLIFF_VERSION="2.14.2"
@@ -66,7 +131,7 @@ jobs:
           ls -lh dist/
 
       - name: Push .deb and .tar.gz to Codeberg Package Registry
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         env:
           PACKAGE_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
         run: |
@@ -96,23 +161,25 @@ jobs:
           done
 
       - name: Attach Debian/Tarball assets to Codeberg Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
+          TAG="${{ needs.resolve-release.outputs.tag }}"
           ./.forgejo/scripts/upload-release-assets.sh "$TAG" "${{ github.repository }}" dist/*
 
       - name: Mirror Debian/Tarball assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         env:
           GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
+          TAG="${{ needs.resolve-release.outputs.tag }}"
           ./.forgejo/scripts/upload-github-release.sh "$TAG" "${{ github.repository }}" dist/*
 
   package-arch:
     name: Build & Publish Arch Package
+    needs: resolve-release
+    if: needs.resolve-release.outputs.run_build == 'true'
     runs-on: archlinux
 
     steps:
@@ -132,11 +199,11 @@ jobs:
         run: |
           git init .
           git remote add origin "https://oauth2:${{ secrets.GITHUB_TOKEN }}@codeberg.org/${{ github.repository }}.git"
-          git fetch --tags origin "${{ github.ref }}"
+          git fetch --tags origin "${{ needs.resolve-release.outputs.ref }}"
           git checkout FETCH_HEAD
 
       - name: Verify tag is on main branch
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         run: ./.forgejo/scripts/verify-tag-on-main.sh
 
       - name: Build Arch .pkg.tar.zst package
@@ -159,7 +226,7 @@ jobs:
           ls -lh dist/
 
       - name: Push .pkg.tar.zst to Codeberg Arch Package Registry
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         env:
           PACKAGE_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
         run: |
@@ -180,17 +247,17 @@ jobs:
           done
 
       - name: Attach Arch assets to Codeberg Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
+          TAG="${{ needs.resolve-release.outputs.tag }}"
           ./.forgejo/scripts/upload-release-assets.sh "$TAG" "${{ github.repository }}" dist/*
 
       - name: Mirror Arch assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.resolve-release.outputs.should_publish == 'true'
         env:
           GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
+          TAG="${{ needs.resolve-release.outputs.tag }}"
           ./.forgejo/scripts/upload-github-release.sh "$TAG" "${{ github.repository }}" dist/*
