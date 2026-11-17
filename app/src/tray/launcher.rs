@@ -22,14 +22,6 @@ use std::{
 use tracing::{debug, warn};
 
 const GUI_SYSTEMD_UNIT: &str = "pipelink-gui";
-const FORWARDED_GUI_ENV: &[&str] = &[
-    "WAYLAND_DISPLAY",
-    "DISPLAY",
-    "XDG_RUNTIME_DIR",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_DATA_DIRS",
-    "QT_QPA_PLATFORM",
-];
 
 pub(super) fn launch_independent_gui(gui_child: &Arc<Mutex<Option<Child>>>) {
     if is_tracked_child_running(gui_child) {
@@ -101,16 +93,13 @@ pub(super) fn build_systemd_run_command(exe: &Path) -> Command {
         GUI_SYSTEMD_UNIT,
         "--description",
         "PipeLink Mixer GUI",
-    ]);
-    for var in FORWARDED_GUI_ENV {
-        if env::var_os(var).is_some() {
-            cmd.arg(format!("--setenv={var}"));
-        }
-    }
-    cmd.arg("--").arg(exe).arg("--gui");
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        "--",
+    ])
+    .arg(exe)
+    .arg("--gui")
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
     cmd
 }
 

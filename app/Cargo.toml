@@ -17,6 +17,7 @@ pipelink-gui = { workspace = true, optional = true }
 pipelink-ipc = { workspace = true }
 
 clap = { workspace = true }
+futures-lite = { workspace = true, optional = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 zbus = { workspace = true, optional = true }
@@ -27,7 +28,7 @@ workspace = true
 [features]
 default = []
 api = []
-gui = ["dep:pipelink-gui", "dep:zbus"]
+gui = ["dep:pipelink-gui", "dep:zbus", "dep:futures-lite"]
 full = []
 web = []
 midi = []
