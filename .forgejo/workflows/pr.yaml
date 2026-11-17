@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches:
+      - dev
       - main
 
 jobs:
@@ -38,17 +39,11 @@ jobs:
       - name: Install nightly rustfmt
         run: rustup toolchain install nightly --profile minimal --component rustfmt
 
-      - name: Run cargo check
-        run: cargo check --workspace --all-targets
-
-      - name: Run cargo clippy
-        run: cargo clippy --workspace --all-targets -- --deny warnings
-
       - name: Run cargo fmt
         run: cargo +nightly fmt --all --check
 
-      - name: Run cargo build
-        run: cargo build --workspace --all-targets --release
+      - name: Run cargo clippy
+        run: cargo clippy --workspace --all-targets -- --deny warnings
 
       - name: Run cargo test
         run: cargo test --workspace
