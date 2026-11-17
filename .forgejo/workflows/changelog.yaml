@@ -1,0 +1,86 @@
+name: Changelog
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<Cargo.toml version>)"
+        required: false
+        type: string
+      commit:
+        description: "Commit and push CHANGELOG.md to the dispatched branch (blocked on main)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  generate-changelog:
+    name: Generate Changelog
+    runs-on: rust
+
+    steps:
+      - name: Checkout repository
+        run: |
+          git init .
+          git remote add origin "https://oauth2:${{ secrets.GITHUB_TOKEN }}@codeberg.org/${{ github.repository }}.git"
+          git fetch --tags origin "${{ github.ref }}"
+          git checkout -B "${GITHUB_REF_NAME:-${GITHUB_REF#refs/heads/}}" FETCH_HEAD
+
+      - name: Install git-cliff
+        run: |
+          if ! command -v git-cliff >/dev/null 2>&1; then
+            if ! command -v curl >/dev/null 2>&1; then
+              apt-get update
+              apt-get install -y --no-install-recommends curl ca-certificates
+            fi
+            GIT_CLIFF_VERSION="2.14.2"
+            ARCH="$(uname -m)"
+            curl -fsSL "https://github.com/orhun/git-cliff/releases/download/v${GIT_CLIFF_VERSION}/git-cliff-${GIT_CLIFF_VERSION}-${ARCH}-unknown-linux-gnu.tar.gz" \
+              | tar -xz -C /usr/local/bin --strip-components=1 "git-cliff-${GIT_CLIFF_VERSION}/git-cliff"
+          fi
+
+      - name: Update CHANGELOG.md
+        id: changelog
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+            if [ -z "$VERSION" ]; then
+              echo "Failed to read workspace version from Cargo.toml" >&2
+              exit 1
+            fi
+            TAG="v${VERSION}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          ./.forgejo/scripts/update-changelog.sh "$TAG"
+          git diff -- CHANGELOG.md || true
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Generated \`CHANGELOG.md\` for \`${TAG}\`"
+              echo ""
+              echo '```markdown'
+              cat CHANGELOG.md
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit and push CHANGELOG.md (optional)
+        if: inputs.commit == true || inputs.commit == 'true'
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "Refusing to commit directly to protected main branch" >&2
+            exit 1
+          fi
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "No changes in CHANGELOG.md"
+            exit 0
+          fi
+          BRANCH="${GITHUB_REF_NAME:-${GITHUB_REF#refs/heads/}}"
+          TAG="${{ steps.changelog.outputs.tag }}"
+          git config user.name "forgejo-actions[bot]"
+          git config user.email "forgejo-actions[bot]@noreply.codeberg.org"
+          git add CHANGELOG.md
+          git commit -m "chore(release): update changelog for ${TAG}"
+          git push origin "HEAD:${BRANCH}"
