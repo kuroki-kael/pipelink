@@ -251,7 +251,7 @@ impl App {
         .into()
     }
 
-    fn view_routed_app_row<'a>(&'a self, app: &RoutedChannelApp) -> Element<'a, Message> {
+    fn view_routed_app_row(&self, app: &RoutedChannelApp) -> Element<Message> {
         let resolved = self.lookup_app_icon(&app.display_name, app.icon_key.as_deref());
         let badge = icons::app_badge(&app.display_name, resolved, 22.0);
         let status = match app.active_streams {

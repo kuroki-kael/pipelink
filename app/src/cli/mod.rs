@@ -118,7 +118,7 @@ pub(crate) fn run() {
 }
 
 /// Runs an asynchronous CLI or daemon future inside a fresh Tokio runtime.
-fn run_async(fut: impl std::future::Future<Output = ()>) {
+fn run_async(fut: impl Future<Output = ()>) {
     match tokio::runtime::Runtime::new() {
         Ok(rt) => rt.block_on(fut),
         Err(err) => fail(format!("failed to start async runtime: {err}")),

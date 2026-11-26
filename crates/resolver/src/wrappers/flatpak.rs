@@ -145,12 +145,9 @@ fn build_flatpak_app(
     let flatpak_app_id = AppId::from(flatpak_id);
     let desktop_entry = desktop_db.find_by_flatpak_id(&flatpak_app_id);
 
-    let display_name = desktop_entry.map(|e| e.name.clone()).or_else(|| {
-        flatpak_id
-            .rsplit('.')
-            .next()
-            .map(std::string::ToString::to_string)
-    });
+    let display_name = desktop_entry
+        .map(|e| e.name.clone())
+        .or_else(|| flatpak_id.rsplit('.').next().map(ToString::to_string));
 
     let app_name = display_name.as_deref().map_or_else(
         || {

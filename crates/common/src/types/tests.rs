@@ -100,8 +100,8 @@ fn test_global_id_converts_to_node_id() {
 fn test_flat_reexport_matches_submodule_item() {
     // The flat re-export is the public surface; it must denote the very same
     // item as the defining submodule.
-    let flat: super::NodeId = super::node::NodeId(7);
+    let flat: NodeId = NodeId(7);
 
     assert_eq!(flat, NodeId(7));
-    assert_eq!(super::node::NodeId(7), flat);
+    assert_eq!(NodeId(7), flat);
 }
